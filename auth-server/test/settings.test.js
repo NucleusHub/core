@@ -1,5 +1,8 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import request from 'supertest'
 import { startDb, stopDb, makeApp, createProfile, loginAs, loginAsNid } from './helpers.js'
 import AuthSettings, { getSettings, invalidateSettings } from '../models/AuthSettings.js'
@@ -193,6 +196,23 @@ test('setup links use publicOrigin when set, the request host otherwise', async 
   await request(app).patch('/api/auth/settings').set('Cookie', nidCookie).send({ publicOrigin: null })
   res = await request(app).get('/api/auth/settings/server-code').set('Cookie', nidCookie).set('Host', 'nucleus.example:8080')
   assert.deepEqual(res.body.file, { scheme: 'http', host: 'nucleus.example', port: 8080, path: '/api/v1/oauth/metadata', code })
+})
+
+test('setup links cover every installed app that has a NucleusID client', async () => {
+  const appsDir = mkdtempSync(path.join(tmpdir(), 'apps-'))
+  for (const [id, extra] of [['orbit', { nucleusId: { clientId: 'orbit' } }], ['pulse', {}]]) {
+    mkdirSync(path.join(appsDir, id))
+    writeFileSync(path.join(appsDir, id, 'nucleus.app.json'), JSON.stringify({ id, ...extra }))
+  }
+  process.env.APPS_DIR = appsDir
+  try {
+    const { body } = await request(app).post('/api/auth/settings/server-code').set('Cookie', nidCookie).send({ action: 'rotate' })
+    assert.deepEqual(Object.keys(body.links), ['todo', 'notes', 'watchlist', 'orbit'])
+    assert.match(body.links.orbit, /^com\.nucleushome\.orbit:\/\/server\?/)
+  } finally {
+    delete process.env.APPS_DIR
+    rmSync(appsDir, { recursive: true, force: true })
+  }
 })
 
 test('mail test sends to the admin account email, 400 when mail is off', async () => {

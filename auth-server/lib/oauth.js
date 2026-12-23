@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import mongoose from 'mongoose'
 import Profile from '../models/Profile.js'
 import { OAuthClient, OAuthCode, OAuthGrant, OAuthToken } from '../models/OAuth.js'
+import { installedApps } from './installedApps.js'
 
 // Port of nucleus-web server/src/models/oauth.js. Prefixes make a leaked secret recognisable:
 // ncs_ client secret, nac_ authorization code, nat_ access token, nrt_ refresh token.
@@ -63,13 +64,28 @@ export async function seedClients() {
       { upsert: true },
     )
   }
+  await registerInstalled()
+}
+
+// Other apps name their client in nucleus.app.json; insert-only, so a revoked one stays revoked.
+async function registerInstalled() {
+  for (const { clientId, name } of await installedApps()) {
+    if (!CLIENT_ID.test(clientId ?? '')) continue
+    await OAuthClient.updateOne(
+      { _id: clientId },
+      { $setOnInsert: { name, redirectUris: [`com.nucleushome.${clientId}:/oauth`], trusted: true } },
+      { upsert: true, setDefaultsOnInsert: true },
+    )
+  }
 }
 
 // ── Clients ─────────────────────────────────────────────────────────────────
 
 export async function findClient(id) {
   if (typeof id !== 'string' || !CLIENT_ID.test(id)) return null
-  return OAuthClient.findOne({ _id: id, revokedAt: null }).lean()
+  const find = () => OAuthClient.findOne({ _id: id, revokedAt: null }).lean()
+  // A miss may be an app installed after this server started.
+  return await find() ?? (await registerInstalled(), find())
 }
 
 export function clientSecretMatches(client, presented) {

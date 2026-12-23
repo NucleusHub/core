@@ -159,3 +159,45 @@ test('requireNidAdmin demands an admin signed in via NucleusID', async () => {
   await nidAgent.post('/session/nid')
   assert.equal((await nidAgent.get('/admin')).status, 200)
 })
+
+test('signing in to another profile does not reset the PIN guesses left on this one', async () => {
+  const victim = await createProfile({ pin: 'FFFF' })
+  const own = await createProfile()
+  const guess = async (n) => {
+    const codes = []
+    for (let i = 0; i < n; i++) codes.push((await loginAs(request(app), victim, '0000')).status)
+    return codes
+  }
+  assert.deepEqual(await guess(9), Array(9).fill(401))
+  assert.equal((await loginAs(request(app), own)).status, 200)
+  assert.deepEqual(await guess(2), [401, 429])
+  assert.equal((await loginAs(request(app), victim, 'FFFF')).status, 429)
+  const shouted = await request(app).post('/api/auth/login').send({ profileId: String(victim._id).toUpperCase(), pin: 'FFFF' })
+  assert.equal(shouted.status, 429)
+  assert.equal((await loginAs(request(app), own)).status, 200)
+})
+
+test('one address cannot keep trying made-up profiles', async () => {
+  const attempt = (i, ip) => request(app).post('/api/auth/login').set('X-Forwarded-For', ip)
+    .send({ profileId: i.toString(16).padStart(24, '0') })
+  for (let i = 0; i < 100; i++) assert.equal((await attempt(i, '203.0.113.9')).status, 404)
+  assert.equal((await attempt(100, '203.0.113.9')).status, 429)
+  assert.equal((await attempt(100, '203.0.113.10')).status, 404)
+})
+
+test('a correct PIN clears the earlier wrong ones', async () => {
+  const profile = await createProfile({ pin: 'ABCD' })
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < 9; i++) assert.equal((await loginAs(request(app), profile, '0000')).status, 401)
+    assert.equal((await loginAs(request(app), profile, 'ABCD')).status, 200)
+  }
+})
+
+test('a profile cannot be renamed to nothing', async () => {
+  const profile = await createProfile({ name: 'Jana' })
+  const agent = request.agent(app)
+  await loginAs(agent, profile)
+  assert.equal((await agent.patch(`/api/auth/profiles/${profile._id}`).send({ name: '   ' })).status, 400)
+  const ok = await agent.patch(`/api/auth/profiles/${profile._id}`).send({ name: ' Eva ' })
+  assert.equal(ok.body.name, 'Eva')
+})

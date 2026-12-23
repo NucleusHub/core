@@ -1,6 +1,9 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import request from 'supertest'
 import { startDb, stopDb, makeApp, createProfile, loginAs, loginAsNid } from './helpers.js'
 import AuthSettings, { invalidateSettings } from '../models/AuthSettings.js'
@@ -125,6 +128,31 @@ test('seeding is idempotent and keeps an admin’s trusted choice', async () => 
 })
 
 // ── Consent page: GET ───────────────────────────────────────────────────────
+
+test('an installed app signs in with the client its manifest names', async () => {
+  const { challenge } = pkce()
+  const ask = () => request(app).get('/api/v1/oauth/authorize')
+    .query(query({ client_id: 'dex', redirect_uri: 'com.nucleushome.dex:/oauth', code_challenge: challenge }))
+  assert.equal((await ask()).body.error.code, 'unknown_client')
+
+  const appsDir = mkdtempSync(path.join(tmpdir(), 'apps-'))
+  mkdirSync(path.join(appsDir, 'dex'))
+  writeFileSync(path.join(appsDir, 'dex', 'nucleus.app.json'), JSON.stringify({ id: 'dex', name: 'Dex', nucleusId: { clientId: 'dex' } }))
+  process.env.APPS_DIR = appsDir
+  try {
+    const res = await ask()
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body.client, { id: 'dex', name: 'Dex', trusted: true })
+
+    await OAuthClient.updateOne({ _id: 'dex' }, { $set: { trusted: false, revokedAt: new Date() } })
+    await seedClients()
+    assert.equal((await ask()).body.error.code, 'unknown_client')
+    assert.equal((await OAuthClient.findById('dex').lean()).trusted, false)
+  } finally {
+    delete process.env.APPS_DIR
+    rmSync(appsDir, { recursive: true, force: true })
+  }
+})
 
 test('GET authorize describes a sound request', async () => {
   const { challenge } = pkce()

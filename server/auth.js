@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 
@@ -33,6 +33,11 @@ function secret() {
     throw err
   })
   return secretPromise
+}
+
+// Lets one app's server prove itself to another's without sending the signing secret itself.
+export async function serviceKey(name) {
+  return createHmac('sha256', await secret()).update(name).digest('hex')
 }
 
 async function sessionActive(sid) {

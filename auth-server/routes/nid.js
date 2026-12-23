@@ -160,7 +160,7 @@ export function nidRouter() {
   const router = Router()
 
   const onLimit = (res) => fail(res, 429, 'rate_limited', 'Too many attempts. Try again in 15 minutes.')
-  const pickedId = (req) => (typeof req.body?.profileId === 'string' && req.body.profileId.length <= 64 ? `profile:${req.body.profileId}` : '')
+  const pickedId = (req) => (typeof req.body?.profileId === 'string' && req.body.profileId.length <= 64 ? `profile:${req.body.profileId.toLowerCase()}` : '')
   const identifier = (req) => norm(req.body?.email ?? req.body?.handle) || pickedId(req) || String(req.body?.token ?? '').slice(0, 64) || req.profile?.profileId || ''
   const limit = (name, key = identifier) => rateLimiter({ max: 10, windowMs: WINDOW_MS, key: (req) => `${name}|${req.ip}|${key(req)}`, onLimit })
   // Caps one IP across identifiers: otherwise rotating emails means unlimited scrypt work and spraying.

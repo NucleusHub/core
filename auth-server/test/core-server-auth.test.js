@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 mkdirSync(path.join(here, 'tmp'), { recursive: true })
 const copyDir = mkdtempSync(path.join(here, 'tmp', 'core-server-'))
 cpSync(path.join(here, '..', '..', 'server'), copyDir, { recursive: true })
-const { requireAuth, requireScope, verifyProfile } = await import(path.join(copyDir, 'auth.js'))
+const { requireAuth, requireScope, verifyProfile, serviceKey, loadJwtSecret } = await import(path.join(copyDir, 'auth.js'))
 const { requireAppEnabled, allowCrossApp } = await import(path.join(copyDir, 'appAccess.js'))
 
 let app
@@ -214,4 +214,13 @@ test('a route can let another app in with an exact cross-app scope', async () =>
   const plain = await mint(profile, ['profile', 'data'], 'todo')
   assertForbidden(await bearer(plain.accessToken, '/library'), 'read:watchlist/library')
   assert.equal((await request(app).get('/library').set('Cookie', await loginAsNid(profile))).status, 200)
+})
+
+test('a service key is stable, per name, and does not give the signing secret away', async () => {
+  const key = await serviceKey('prism')
+  assert.equal(key, await serviceKey('prism'))
+  assert.notEqual(key, await serviceKey('orbit'))
+  assert.match(key, /^[0-9a-f]{64}$/)
+  const secret = await loadJwtSecret(mongoose.connection.db)
+  assert.ok(!key.includes(secret) && secret !== 'nucleus-jwt-secret')
 })

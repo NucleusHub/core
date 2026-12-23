@@ -220,6 +220,49 @@ test('views and commands across apps need their scopes', async () => {
   assert.equal((await auth(request(notes).post('/api/v1/apps/notes/commands'), other).send({ type: 'wipe' })).status, 403)
 })
 
+test('a settle result is stored as sent, never evaluated', async () => {
+  const profile = await account()
+  const receiver = await mint(profile, 'notes')
+  const sender = await mint(profile, 'todo', ['profile', 'send:notes/createNote'])
+  for (const result of [{ title: '$payload' }, { title: '$5 lunch.' }, '$from', { nested: ['$to'] }]) {
+    const { body } = await auth(request(notes).post('/api/v1/apps/notes/commands'), sender).send({ type: 'createNote', payload: { a: 1 } })
+    const res = await auth(request(notes).post(`/api/v1/commands/${body.id}/settle`), receiver).send({ status: 'applied', result })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    assert.deepEqual(res.body.result, result)
+  }
+})
+
+test('delete refuses an If-Match it cannot read instead of ignoring it', async () => {
+  const token = await mint(await account(), 'todo')
+  await auth(request(todo).put('/api/v1/app-data/k'), token).send({ value: 1 })
+  assert.equal((await auth(request(todo).delete('/api/v1/app-data/k').set('If-Match', '"abc"'), token)).status, 400)
+  assert.equal((await auth(request(todo).get('/api/v1/app-data/k'), token)).status, 200)
+  assert.equal((await auth(request(todo).delete('/api/v1/app-data/k').set('If-Match', '*'), token)).status, 204)
+})
+
+test('an aborted download closes its GridFS stream', async () => {
+  const token = await mint(await account(), 'notes')
+  await auth(request(notes).put('/api/v1/files/big'), token).set('Content-Type', 'application/octet-stream').send(randomBytes(12 * 1024 * 1024))
+  const proto = mongoose.mongo.GridFSBucket.prototype
+  const open = proto.openDownloadStream
+  let stream
+  proto.openDownloadStream = function (...args) { return (stream = open.apply(this, args)) }
+  const server = notes.listen(0)
+  try {
+    await new Promise((resolve, reject) => {
+      const req = http.get({ port: server.address().port, path: '/api/v1/files/big', headers: { Authorization: `Bearer ${token}` } }, (res) => {
+        res.once('data', () => { req.destroy(); resolve() })
+      })
+      req.on('error', (err) => { if (err.code !== 'ECONNRESET') reject(err) })
+    })
+    for (let i = 0; i < 40 && !stream.destroyed; i++) await new Promise(r => setTimeout(r, 25))
+    assert.equal(stream.destroyed, true)
+  } finally {
+    proto.openDownloadStream = open
+    server.close()
+  }
+})
+
 test('auth-server proxies /api/v1 data calls to the installed app server', async () => {
   const stub = http.createServer((req, res) => {
     const chunks = []

@@ -56,13 +56,7 @@ const unrestricted = (groups) => groups.length === 0 || groups.length >= 2
 export async function resolveViewer(req) {
   let profileId = null
   try { profileId = (await authenticate(req))?.profileId ?? null } catch { /* not logged in */ }
-  const ip = normIp(
-    req.headers['x-real-ip'] ||
-    String(req.headers['x-forwarded-for'] || '').split(',')[0] ||
-    req.socket?.remoteAddress ||
-    '',
-  )
-  return { profileId, ip }
+  return { profileId, ip: normIp(req.ip) }
 }
 
 // opts.picker: login screen / account switcher, where guests may see the list.

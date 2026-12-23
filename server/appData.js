@@ -1,7 +1,7 @@
 import express, { Router } from 'express'
 import mongoose from 'mongoose'
 import { createHash, randomUUID } from 'node:crypto'
-import { Readable } from 'node:stream'
+import { Readable, pipeline } from 'node:stream'
 import { requireAuth } from './auth.js'
 import { requireAppEnabled } from './appAccess.js'
 
@@ -256,6 +256,7 @@ export function appDataRouter({ appId }) {
   data.delete('/:key', async (req, res) => {
     const key = name(req.params.key, 'key')
     const ifMatch = version(req.get('if-match'))
+    if (req.get('if-match') && ifMatch === null) throw badRequest('If-Match takes the version you read, e.g. "3".')
     const _id = idOf(req.profile.profileId, key)
     const filter = typeof ifMatch === 'number' ? { _id, version: ifMatch } : { _id }
     const { deletedCount } = await col().deleteOne(filter)
@@ -351,7 +352,10 @@ export function appDataRouter({ appId }) {
       res.removeHeader('Content-Length')
       return res.status(304).end()
     }
-    bucket().openDownloadStream(f._id).on('error', next).pipe(res)
+    // pipeline, not pipe: a client that hangs up must also close the Mongo cursor.
+    pipeline(bucket().openDownloadStream(f._id), res, (err) => {
+      if (err && !res.headersSent) next(err)
+    })
   })
 
   files.put('/:id', async (req, res, next) => {
@@ -549,7 +553,8 @@ export function appDataRouter({ appId }) {
     const filter = { _id: req.params.id, to: appId, account: req.profile.profileId }
     const row = await cmds().findOneAndUpdate(
       { ...filter, settledAt: null },
-      [{ $set: { status, result, settledAt: now, deliveredAt: { $ifNull: ['$deliveredAt', now] } } }],
+      // $literal: in a pipeline update a "$…" string or key in the app's result would be evaluated.
+      [{ $set: { status, result: { $literal: result }, settledAt: now, deliveredAt: { $ifNull: ['$deliveredAt', now] } } }],
       { returnDocument: 'after' },
     )
     if (row) return res.json(shapeCommand(row))

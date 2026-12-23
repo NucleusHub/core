@@ -14,6 +14,7 @@ import { requireAuth, requireNidAdmin, authenticate } from '../middleware/auth.j
 import { issueSession, revokeAllSessions, revokeSession } from '../lib/session.js'
 import { revokeAllForProfile } from '../lib/oauth.js'
 import { verifyPassword } from '../lib/password.js'
+import { rateLimiter } from '../lib/rateLimit.js'
 import { getSettings } from '../models/AuthSettings.js'
 import { revokeEmailTokens } from '../models/EmailToken.js'
 import { serverCodeGate } from '../middleware/serverCode.js'
@@ -24,24 +25,14 @@ const router = Router()
 
 await mountPluginRoutes(router)
 
-const loginAttempts = new Map()
-const RATE_WINDOW_MS = 15 * 60 * 1000
-const RATE_MAX = 10
-
-function checkLoginRate(ip) {
-  const now = Date.now()
-  let entry = loginAttempts.get(ip)
-  if (!entry || now > entry.resetAt) {
-    entry = { count: 0, resetAt: now + RATE_WINDOW_MS }
-  }
-  entry.count++
-  loginAttempts.set(ip, entry)
-  return entry.count <= RATE_MAX
+const LIMIT = {
+  windowMs: 15 * 60 * 1000,
+  onLimit: (res) => res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' }),
 }
-
-function resetLoginRate(ip) {
-  loginAttempts.delete(ip)
-}
+// Keyed per profile: signing in to one (Guest has no PIN) must not refill the guesses left on another.
+const pinLimit = rateLimiter({ ...LIMIT, max: 10, key: (req) => `${req.ip}|${String(req.body?.profileId).slice(0, 64).toLowerCase()}` })
+// Runs first, so one address can't fill pinLimit with made-up profile ids.
+const addressLimit = rateLimiter({ ...LIMIT, max: 100 })
 
 function isValidId(id) {
   return mongoose.Types.ObjectId.isValid(id)
@@ -188,7 +179,10 @@ router.patch('/profiles/:id', requireAuth, async (req, res) => {
 
     const { name, emoji, color, role, locale, image } = req.body
     const update = {}
-    if (name !== undefined) update.name = String(name).trim().slice(0, 64)
+    if (name !== undefined) {
+      update.name = String(name ?? '').trim().slice(0, 64)
+      if (!update.name) return res.status(400).json({ error: 'Name is required' })
+    }
     if (emoji !== undefined) update.emoji = emoji ? String(emoji).slice(0, 8) : null
     if (color !== undefined) update.color = /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : undefined
     if (role !== undefined && power === 'ok') update.role = role === 'admin' ? 'admin' : 'user'
@@ -376,12 +370,7 @@ router.delete('/profiles/:id', requireNidAdmin, async (req, res) => {
   }
 })
 
-router.post('/login', serverCodeGate, async (req, res) => {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown'
-  if (!checkLoginRate(ip)) {
-    return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' })
-  }
-
+router.post('/login', serverCodeGate, addressLimit, pinLimit, async (req, res) => {
   try {
     const { profileId, pin } = req.body
     if (!isValidId(profileId)) return res.status(400).json({ error: 'Invalid profile ID' })
@@ -403,7 +392,7 @@ router.post('/login', serverCodeGate, async (req, res) => {
       if (!valid) return res.status(401).json({ error: 'Wrong PIN' })
     }
 
-    resetLoginRate(ip)
+    pinLimit.reset(req)
 
     // A temporary PIN grants no session until /login/set-pin.
     if (profile.pinTemporary) {
@@ -428,12 +417,7 @@ router.post('/login', serverCodeGate, async (req, res) => {
   }
 })
 
-router.post('/login/set-pin', serverCodeGate, async (req, res) => {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown'
-  if (!checkLoginRate(ip)) {
-    return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' })
-  }
-
+router.post('/login/set-pin', serverCodeGate, addressLimit, pinLimit, async (req, res) => {
   try {
     const { profileId, currentPin, newPin } = req.body
     if (!isValidId(profileId)) return res.status(400).json({ error: 'Invalid profile ID' })
@@ -450,7 +434,7 @@ router.post('/login/set-pin', serverCodeGate, async (req, res) => {
     const valid = await bcrypt.compare(String(currentPin || '').toUpperCase(), profile.pin)
     if (!valid) return res.status(401).json({ error: 'Wrong PIN' })
 
-    resetLoginRate(ip)
+    pinLimit.reset(req)
 
     profile.pin = await bcrypt.hash(String(newPin).toUpperCase(), 10)
     profile.pinTemporary = false

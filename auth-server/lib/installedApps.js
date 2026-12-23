@@ -17,7 +17,7 @@ export async function installedApps() {
     if (!e.isDirectory()) continue
     try {
       const m = JSON.parse(await readFile(path.join(dir, e.name, 'nucleus.app.json'), 'utf8'))
-      apps.push({ dir: e.name, id: m.id || e.name, clientId: m.nucleusId?.clientId || null, server: m.server || null })
+      apps.push({ dir: e.name, id: m.id || e.name, name: m.name || m.id || e.name, clientId: m.nucleusId?.clientId || null, server: m.server || null })
     } catch { /* not an app or unreadable manifest */ }
   }
   cache = { at: Date.now(), dir, apps }
