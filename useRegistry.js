@@ -1,4 +1,5 @@
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
+import { useAuth } from './auth/useAuth.js'
 
 const apps = ref([])
 const allApps = ref([])
@@ -9,17 +10,20 @@ const disabledPluginIds = ref(new Set())
 const loading = ref(true)
 const error = ref(null)
 
-let fetched = false
+let request = null
+// Overrides belong to the signed-in profile; a load before the sign-in is refused them.
+let hasOverrides = false
 
-async function fetchRegistry() {
-  if (fetched) return
-  fetched = true
+async function load() {
   try {
     const [appsRes, widgetsRes, overrides] = await Promise.all([
       fetch('/api/registry/apps'),
       fetch('/api/registry/widgets'),
       fetch('/api/auth/effective-overrides', { credentials: 'include' })
-        .then(r => r.ok ? r.json() : { apps: [], widgets: [], plugins: [] })
+        .then((r) => {
+          hasOverrides = r.ok
+          return r.ok ? r.json() : { apps: [], widgets: [], plugins: [] }
+        })
         .catch(() => ({ apps: [], widgets: [], plugins: [] })),
     ])
     const rawApps = await appsRes.json()
@@ -43,10 +47,17 @@ async function fetchRegistry() {
   }
 }
 
-async function refresh() {
-  fetched = false
-  await fetchRegistry()
-}
+const fetchRegistry = () => (request ??= load())
+const refresh = () => (request = load())
+
+const { profile } = useAuth()
+watch(() => profile.value?._id, async (id, before) => {
+  if (before) hasOverrides = false
+  if (!id || hasOverrides) return
+  loading.value = true
+  await request
+  if (!hasOverrides) refresh()
+})
 
 export function useRegistry() {
   onMounted(fetchRegistry)

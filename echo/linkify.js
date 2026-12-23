@@ -9,7 +9,9 @@ export function linkify(text) {
     if (m.index > last) parts.push({ text: str.slice(last, m.index) })
     let url = m[0]
     const trail = url.match(TRAILING)
-    const tail = trail ? trail[0] : ''
+    let tail = trail ? trail[0] : ''
+    // The link keeps a bracket it opened itself, as in /wiki/Dune_(novel).
+    if (tail[0] === ')' && url.slice(0, -tail.length).includes('(')) tail = tail.slice(1)
     if (tail) url = url.slice(0, -tail.length)
     parts.push({ text: url, href: url })
     if (tail) parts.push({ text: tail })

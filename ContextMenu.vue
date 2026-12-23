@@ -20,13 +20,16 @@ watch(() => props.show, async (val) => {
   if (!menuEl.value) return
   const { innerWidth: vw, innerHeight: vh } = window
   const { offsetWidth: w, offsetHeight: h } = menuEl.value
-  style.value = {
-    left: props.x + w > vw ? `${props.x - w}px` : `${props.x}px`,
-    top: props.y + h > vh ? `${props.y - h}px` : `${props.y}px`,
-  }
+  // Open away from the edge it would cross, and stay on screen when neither side has room.
+  const fit = (at, size, room) => Math.max(8, Math.min(at + size > room ? at - size : at, room - size - 8))
+  style.value = { left: `${fit(props.x, w, vw)}px`, top: `${fit(props.y, h, vh)}px` }
 })
 
-function onKey(e) { if (e.key === 'Escape') emit('close') }
+function onKey(e) {
+  if (e.key !== 'Escape') return
+  e.stopPropagation() // a modal under the menu listens on window
+  emit('close')
+}
 
 watch(() => props.show, (val) => {
   if (val) document.addEventListener('keydown', onKey)
@@ -48,27 +51,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
         >
           <template v-for="(item, i) in items" :key="i">
             <hr v-if="item.divider" class="my-1 border-slate-100 dark:border-white/8" />
-            <a
-              v-else-if="item.href"
+            <component
+              :is="item.href ? 'a' : 'button'"
+              v-else
               :href="item.href"
               :download="item.download"
-              class="flex items-center gap-2.5 px-3 py-2 text-sm transition-colors cursor-pointer"
-              :class="[
-                item.danger
-                  ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/8',
-                item.iconTrash ? 'nuc-trash' : '', item.iconHeart ? 'nuc-fav' : '']"
-              @click="$emit('close')"
-            >
-              <TrashIcon v-if="item.iconTrash" class="w-4 h-4 shrink-0" />
-              <FavoriteHeart v-else-if="item.iconHeart" :active="!!item.iconActive" class="w-4 h-4 shrink-0" />
-              <svg v-else-if="item.icon" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
-              </svg>
-              {{ item.label }}
-            </a>
-            <button
-              v-else
               class="w-full flex items-center gap-2.5 px-3 py-2 text-sm transition-colors cursor-pointer"
               :class="[
                 item.danger
@@ -83,7 +70,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
                 <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
               </svg>
               {{ item.label }}
-            </button>
+            </component>
           </template>
         </div>
       </div>

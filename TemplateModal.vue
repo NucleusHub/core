@@ -1,6 +1,7 @@
 <script setup>
 import { watch, onUnmounted, ref, nextTick, computed, useSlots } from 'vue'
 import AppTabs from './AppTabs.vue'
+import { pushModal, dropModal, isTopModal } from './modalStack.js'
 import { Icon, Spinner } from './icons'
 import SearchIcon from '@core/assets/icons/search.svg?component'
 
@@ -76,27 +77,23 @@ const confirmClass = computed(() =>
 const confirmBtn = ref(null)
 const searchInput = ref(null)
 
-function onKeydown(e) { if (e.key === 'Escape') emit('cancel') }
-
-function lockScroll()   { document.body.style.overflow = 'hidden' }
-function unlockScroll() { document.body.style.overflow = '' }
+const me = Symbol('modal')
+function onKeydown(e) { if (e.key === 'Escape' && isTopModal(me)) emit('cancel') }
+function release() {
+  window.removeEventListener('keydown', onKeydown)
+  dropModal(me)
+}
 
 // immediate: a modal mounted already open still needs Escape, scroll lock and autofocus.
 watch(() => props.show, (val) => {
   if (val) {
     window.addEventListener('keydown', onKeydown)
-    lockScroll()
+    pushModal(me)
     internalTab.value = ''
     nextTick(() => (props.searchable ? searchInput.value?.focus() : confirmBtn.value?.focus()))
-  } else {
-    window.removeEventListener('keydown', onKeydown)
-    unlockScroll()
-  }
+  } else release()
 }, { immediate: true })
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-  unlockScroll()
-})
+onUnmounted(release)
 </script>
 
 <template>

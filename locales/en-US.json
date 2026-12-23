@@ -16,6 +16,7 @@
   "core.echo.add": "Add",
   "core.echo.added": "Added",
   "core.echo.failed": "Failed",
+  "core.echo.notSent": "The message wasn't sent",
   "core.echo.unsupportedType": "Unsupported message type",
   "core.error.permissionDenied": "Permission denied",
   "core.maintenance.title": "Nucleus is being updated",

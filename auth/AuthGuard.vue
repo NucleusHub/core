@@ -132,13 +132,26 @@ function openNidSignIn() {
   nidSignIn.value = true
 }
 
+// A deploy removes the chunks an open tab still points at. One reload picks up the new build;
+// if that didn't help, let the error through instead of reloading forever.
+function onPreloadError(e) {
+  if (Date.now() - Number(sessionStorage.getItem('nucleus_reloaded_at')) < 60_000) return
+  e.preventDefault()
+  sessionStorage.setItem('nucleus_reloaded_at', Date.now())
+  window.location.reload()
+}
+
 onMounted(() => {
+  window.addEventListener('vite:preloadError', onPreloadError)
   readUrlActions()
   checkSession()
   loadAuthSettings()
   initI18n()
 })
-onUnmounted(() => clearTimeout(toastTimer))
+onUnmounted(() => {
+  window.removeEventListener('vite:preloadError', onPreloadError)
+  clearTimeout(toastTimer)
+})
 </script>
 
 <template>

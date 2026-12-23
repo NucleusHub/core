@@ -10,12 +10,15 @@ const props = defineProps({
   actions: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
   placeholder: { type: String, default: '' },
+  // A prop, not an emit, so a message that couldn't be sent comes back.
+  onSend: { type: Function, default: null },
 })
-const emit = defineEmits(['send', 'action', 'typing'])
+const emit = defineEmits(['action', 'typing'])
 
 const text = ref('')
 const textarea = ref(null)
 const menuOpen = ref(false)
+const failed = ref(false)
 
 function autosize() {
   const el = textarea.value
@@ -29,12 +32,20 @@ function onInput() {
   emit('typing')
 }
 
-function submit() {
+async function submit() {
   const value = text.value.trim()
   if (!value || props.disabled) return
-  emit('send', { type: 'text', payload: { text: value } })
   text.value = ''
+  failed.value = false
   nextTick(() => { autosize(); textarea.value?.focus() })
+  try {
+    await props.onSend?.({ type: 'text', payload: { text: value } })
+  } catch {
+    // Something new may already be typed.
+    text.value = [value, text.value].filter(Boolean).join('\n')
+    failed.value = true
+    nextTick(autosize)
+  }
 }
 
 function pick(action) {
@@ -45,6 +56,7 @@ function pick(action) {
 
 <template>
   <div class="px-3 pb-3 pt-1.5">
+    <p v-if="failed" role="alert" class="px-3 pb-1 text-xs text-red-500 dark:text-red-400">{{ t('core.echo.notSent') }}</p>
     <div
       class="relative flex items-end gap-1.5 rounded-[1.4rem] border border-slate-200/80 bg-white/70 py-1.5 pl-1.5 pr-1.5 shadow-sm backdrop-blur-md transition-colors focus-within:border-indigo-300 dark:border-white/10 dark:bg-white/[0.06] dark:focus-within:border-indigo-400/40"
     >

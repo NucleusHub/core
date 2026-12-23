@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, useId, useSlots } from 'vue'
 import { useI18n } from '../useI18n.js'
+import { pushModal, dropModal, isTopModal } from '../modalStack.js'
 import NidCrest from './NidCrest.vue'
 import CloseIcon from '@core/assets/icons/close.svg?component'
 import './nid.css'
@@ -23,12 +24,11 @@ const panel = ref(null)
 const hasFoot = computed(() => !!slots.footer)
 
 // Dialogs can stack (account → upgrade); only the topmost answers Escape and Tab.
-const stack = (window.__nidDialogs ||= [])
 const me = Symbol('nid-dialog')
 let previous = null
 
 function onKeydown(e) {
-  if (stack[stack.length - 1] !== me) return
+  if (!isTopModal(me)) return
   if (e.key === 'Escape') {
     e.stopPropagation()
     emit('close')
@@ -47,9 +47,8 @@ function onKeydown(e) {
 
 onMounted(async () => {
   previous = document.activeElement
-  stack.push(me)
+  pushModal(me)
   window.addEventListener('keydown', onKeydown, true)
-  document.body.style.overflow = 'hidden'
   await nextTick()
   const root = panel.value
   const target = root?.querySelector('[data-autofocus]') || root?.querySelector('input:not([type="hidden"]):not([disabled]), textarea') || root
@@ -57,9 +56,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  stack.splice(stack.indexOf(me), 1)
+  dropModal(me)
   window.removeEventListener('keydown', onKeydown, true)
-  if (!stack.length) document.body.style.overflow = ''
   if (previous?.isConnected) previous.focus?.({ preventScroll: true })
 })
 </script>

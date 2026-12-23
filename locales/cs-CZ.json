@@ -16,6 +16,7 @@
   "core.echo.add": "Přidat",
   "core.echo.added": "Přidáno",
   "core.echo.failed": "Nepodařilo se",
+  "core.echo.notSent": "Zpráva se neodeslala",
   "core.echo.unsupportedType": "Nepodporovaný typ zprávy",
   "core.error.permissionDenied": "Přístup odepřen",
   "core.maintenance.title": "Probíhá aktualizace Nucleus",

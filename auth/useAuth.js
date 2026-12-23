@@ -33,9 +33,10 @@ export function avatarUrl(p) {
 async function checkSession() {
   try {
     const res = await fetch('/api/auth/me', { credentials: 'include' })
-    profile.value = res.ok ? await res.json() : null
+    if (res.ok) profile.value = await res.json()
+    else if (res.status < 500) profile.value = null
   } catch {
-    profile.value = null
+    // Offline or restarting says nothing about the session, so whoever is signed in stays.
   } finally {
     checked.value = true
   }

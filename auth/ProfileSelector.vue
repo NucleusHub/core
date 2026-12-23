@@ -126,7 +126,7 @@ onMounted(async () => {
   loading.value = false
   if (props.preselectedId) {
     const p = profiles.value.find(p => p._id === props.preselectedId)
-    if (p) { pinOnly.value = true; selectProfile(p) }
+    if (p) { pinOnly.value = p.hasAccount || p.hasPin; pick(p) }
   }
 })
 
